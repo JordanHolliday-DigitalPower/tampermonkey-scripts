@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Publish Guard local checks</title>
+<script src="../../scripts/my.tealiumiq.com/publish-guard.user.js"></script>
+<h1>Publish Guard local checks</h1>
+<button id="open">Save / Publish</button>
+<main>
+    <input data-testid="PublishSlideoutTitle" value="V 3.1.143 PROD" disabled>
+    <input data-testid="OverwriteCurrentVersion" type="checkbox" checked>
+    <div data-testid="undefined-footer">
+        <button id="cancel">cancel</button>
+        <div class="BasicSlideoutstyles__PrimaryButtonWrapper-x">
+            <button><span id="action">save</span></button>
+        </div>
+    </div>
+</main>
+<pre id="result"></pre>
+<script>
+const [title, box] = document.querySelectorAll('input');
+const target = document.querySelector('#action');
+const result = document.querySelector('#result');
+const wait = () => new Promise(resolve => setTimeout(resolve, 120));
+let answers, clicks, prompts, alerts;
+window.prompt = () => { prompts++; return answers.shift() ?? null; };
+window.alert = () => alerts++;
+document.addEventListener('click', () => clicks++);
+function check(name, ok) {
+    result.textContent += (ok ? 'PASS ' : 'FAIL ') + name + '\n';
+}
+function test(name, expected, replies = [], element = target, expectedAlerts = 0) {
+    answers = [...replies];
+    clicks = prompts = alerts = 0;
+    element.click();
+    check(name, clicks === Number(expected) && prompts === replies.length && alerts === expectedAlerts);
+}
+(async () => {
+    await wait();
+    const banner = () => document.querySelector('#tealium-publish-guard')?.textContent || '';
+    check('Save warning', banner().includes('overwriting'));
+    test('Opener', true, [], document.querySelector('#open'));
+    test('Cancel button', true, [], document.querySelector('#cancel'));
+    test('Cancel PROD save', false, [null]);
+    test('Approve PROD save', true, ['OVERWRITE PROD']);
+    target.textContent = 'publish';
+    test('Reject incorrect PROD phrase', false, ['yes']);
+    test('Approve PROD publish', true, ['OVERWRITE PROD']);
+    title.value = 'V 3.1.143 PREVIEW';
+    test('PREVIEW overwrite', true);
+    title.value = 'DO NOT USE';
+    title.dispatchEvent(new Event('input'));
+    await wait();
+    check('Amber warning', title.dataset.tiqGuard === 'amber');
+    test('Approve naming exception', true, ['ALLOW INVALID TITLE']);
+    test('Exception expires', false, [null]);
+    title.value = 'PROD DO NOT USE';
+    test('Independent PROD confirmation', false, ['ALLOW INVALID TITLE', null]);
+    test('Both approvals', true, ['ALLOW INVALID TITLE', 'OVERWRITE PROD']);
+    box.checked = false;
+    title.disabled = false;
+    title.value = 'V 3.1.143 PROD';
+    box.dispatchEvent(new Event('change'));
+    await wait();
+    check('Warning clears', title.dataset.tiqGuard === 'green' && !banner().includes('overwriting'));
+    test('New PROD version', true);
+    title.value = 'V 3.1.146 TEST-READY (Product normalization fix)';
+    test('Standard title', true);
+    title.value = '   ';
+    test('Blank title', false, [], target, 1);
+    box.remove();
+    test('Missing checkbox', false, [], target, 1);
+    document.querySelector('main').remove();
+    await wait();
+    check('Slideout closed', !banner());
+    result.textContent += 'Checks complete';
+})();
+</script>
